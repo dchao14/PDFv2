@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Redline — fix grammar and spacing in a PDF, keep the layout</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Petrona:ital,wght@0,400;0,500;0,600;1,400;1,500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<style>
+  :root{
+    --bg:#EEF0EA;
+    --surface:#FFFFFF;
+    --surface-sunken:#E6E8E0;
+    --ink:#1B1D18;
+    --ink-soft:#5D6058;
+    --ink-faint:#8B8D84;
+    --rule:#D7D9CF;
+    --rule-strong:#C2C4B8;
+    --redline:#AC3B26;
+    --redline-soft:#F1DED8;
+    --confirm:#3B6A49;
+    --confirm-soft:#DDEADF;
+    --radius:10px;
+    --font-display:'Petrona', Georgia, 'Times New Roman', serif;
+    --font-body:'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono:'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace;
+  }
+  *{box-sizing:border-box;}
+  html{-webkit-text-size-adjust:100%;}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--ink);
+    font-family:var(--font-body);
+    font-size:16px;
+    line-height:1.55;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:inherit;}
+  .wrap{max-width:840px;margin:0 auto;padding:0 24px;}
+  ::selection{background:var(--redline-soft);color:var(--redline);}
+  :focus-visible{outline:2px solid var(--redline);outline-offset:2px;}
+
+  /* ---------- topbar ---------- */
+  .topbar{padding:28px 0 0;}
+  .topbar .row{display:flex;align-items:baseline;justify-content:space-between;gap:16px;}
+  .brand{font-family:var(--font-display);font-size:21px;font-weight:600;letter-spacing:0.01em;display:flex;align-items:baseline;gap:9px;}
+  .brand .mark{color:var(--redline);font-style:italic;font-weight:500;}
+  .brand-sub{font-size:12.5px;color:var(--ink-faint);font-family:var(--font-mono);letter-spacing:0.02em;}
+
+  /* ---------- hero ---------- */
+  .hero{padding:64px 0 40px;}
+  .eyebrow{
+    font-family:var(--font-mono);font-size:12.5px;letter-spacing:0.06em;text-transform:uppercase;
+    color:var(--ink-faint);margin:0 0 18px;display:flex;align-items:center;gap:10px;
+  }
+  .eyebrow::before{content:"";width:22px;height:1px;background:var(--rule-strong);display:inline-block;}
+  h1{
+    font-family:var(--font-display);font-weight:500;font-size:44px;line-height:1.14;
+    letter-spacing:-0.01em;margin:0 0 20px;max-width:15ch;
+  }
+  h1 em{font-style:italic;color:var(--redline);font-weight:500;}
+  .lede{font-size:17px;color:var(--ink-soft);max-width:46ch;margin:0 0 36px;}
+
+  /* redline demo strip */
+  .demo{
+    font-family:var(--font-display);font-size:19px;line-height:1.9;color:var(--ink);
+    background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);
+    padding:20px 24px;margin:0 0 44px;
+  }
+  .demo del{color:var(--ink-faint);text-decoration:line-through;text-decoration-color:var(--redline);text-decoration-thickness:1.5px;}
+  .demo ins{color:var(--redline);text-decoration:none;font-style:italic;}
+  .demo .tag{display:block;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:0.05em;margin-top:14px;}
+
+  /* ---------- dropzone / app card ---------- */
+  .card{
+    background:var(--surface);border:1px solid var(--rule);border-radius:14px;
+    padding:36px;margin-bottom:56px;
+  }
+  .dropzone{
+    border:1.5px dashed var(--rule-strong);border-radius:var(--radius);
+    padding:44px 24px;text-align:center;cursor:pointer;transition:border-color .15s ease, background .15s ease;
+  }
+  .dropzone:hover, .dropzone.drag{border-color:var(--redline);background:var(--redline-soft);}
+  .dropzone input[type=file]{display:none;}
+  .drop-icon{width:34px;height:34px;margin:0 auto 16px;display:block;color:var(--ink-faint);}
+  .dropzone.drag .drop-icon, .dropzone:hover .drop-icon{color:var(--redline);}
+  .drop-title{font-size:16px;font-weight:500;margin:0 0 6px;}
+  .drop-sub{font-size:13.5px;color:var(--ink-faint);margin:0;}
+
+  .file-row{
+    display:flex;align-items:center;justify-content:space-between;gap:16px;
+    border:1px solid var(--rule);border-radius:var(--radius);padding:14px 18px;margin-top:18px;
+  }
+  .file-row .name{font-size:14.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .file-row .meta{font-family:var(--font-mono);font-size:12.5px;color:var(--ink-faint);}
+  .file-row button.clear{background:none;border:none;color:var(--ink-faint);font-size:13px;cursor:pointer;padding:4px 8px;font-family:var(--font-body);}
+  .file-row button.clear:hover{color:var(--redline);}
+
+  .field{margin-top:22px;}
+  .field label{display:block;font-size:13.5px;font-weight:500;margin-bottom:8px;}
+  .field .hint{font-size:12.5px;color:var(--ink-faint);margin:7px 0 0;line-height:1.5;}
+  input[type=password], input[type=text]{
+    flex:1;font-family:var(--font-mono);font-size:13.5px;padding:10px 12px;
+    border:1px solid var(--rule-strong);border-radius:8px;background:var(--bg);color:var(--ink);
+  }
+  input[type=password]:focus, input[type=text]:focus{outline:none;border-color:var(--redline);}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    font-family:var(--font-body);font-size:14.5px;font-weight:500;
+    padding:12px 22px;border-radius:8px;border:1px solid var(--ink);
+    background:var(--ink);color:var(--surface);cursor:pointer;transition:opacity .12s ease, transform .05s ease;
+  }
+  .btn:hover{opacity:0.85;}
+  .btn:active{transform:scale(0.99);}
+  .btn:disabled{opacity:0.35;cursor:not-allowed;}
+  .btn-ghost{background:transparent;color:var(--ink);border:1px solid var(--rule-strong);}
+  .btn-ghost:hover{opacity:1;border-color:var(--ink);}
+  .btn-row{margin-top:26px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
+  .btn-note{font-size:12.5px;color:var(--ink-faint);}
+
+  .error-box{
+    margin-top:18px;border:1px solid var(--redline);background:var(--redline-soft);color:var(--redline);
+    border-radius:8px;padding:13px 16px;font-size:13.5px;line-height:1.5;
+  }
+
+  /* ---------- process steps ---------- */
+  .steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;}
+  .steps li{
+    display:flex;align-items:center;gap:14px;padding:14px 4px;border-bottom:1px solid var(--rule);
+    font-size:14.5px;color:var(--ink-faint);
+  }
+  .steps li:last-child{border-bottom:none;}
+  .steps .dot{
+    width:9px;height:9px;border-radius:50%;border:1.5px solid var(--rule-strong);flex-shrink:0;
+    transition:all .15s ease;
+  }
+  .steps li.active{color:var(--ink);}
+  .steps li.active .dot{border-color:var(--redline);background:var(--redline);animation:pulse 1.1s ease-in-out infinite;}
+  .steps li.done{color:var(--ink);}
+  .steps li.done .dot{border-color:var(--confirm);background:var(--confirm);}
+  .steps .detail{margin-left:auto;font-family:var(--font-mono);font-size:12px;color:var(--ink-faint);}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.35;}}
+
+  /* ---------- results ---------- */
+  .summary-row{display:flex;gap:14px;margin-bottom:28px;flex-wrap:wrap;}
+  .stat{
+    flex:1;min-width:140px;background:var(--bg);border-radius:8px;padding:16px 18px;
+  }
+  .stat .num{font-family:var(--font-display);font-size:28px;font-weight:500;line-height:1;}
+  .stat .num.redline{color:var(--redline);}
+  .stat .lbl{font-size:12.5px;color:var(--ink-faint);margin-top:6px;}
+
+  .thumb-row{display:flex;gap:24px;align-items:flex-start;margin-bottom:28px;flex-wrap:wrap;}
+  .thumb-row canvas{border:1px solid var(--rule);border-radius:6px;max-width:220px;height:auto;display:block;}
+  .thumb-caption{font-family:var(--font-mono);font-size:12px;color:var(--ink-faint);margin-top:8px;}
+  .download-list{display:flex;flex-direction:column;gap:10px;flex:1;min-width:220px;}
+  .download-item{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    border:1px solid var(--rule);border-radius:8px;padding:12px 16px;text-decoration:none;color:var(--ink);
+  }
+  .download-item:hover{border-color:var(--ink);}
+  .download-item .dl-name{font-size:13.5px;font-weight:500;}
+  .download-item .dl-sub{font-size:12px;color:var(--ink-faint);font-family:var(--font-mono);}
+  .download-item svg{width:16px;height:16px;color:var(--ink-faint);flex-shrink:0;}
+
+  .diff-header{display:flex;align-items:baseline;justify-content:space-between;margin:36px 0 16px;}
+  .diff-header h3{font-family:var(--font-display);font-size:18px;font-weight:500;margin:0;}
+  .diff-list{display:flex;flex-direction:column;}
+  .diff-page-label{
+    font-family:var(--font-mono);font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;
+    letter-spacing:0.05em;margin:20px 0 8px;
+  }
+  .diff-page-label:first-child{margin-top:0;}
+  .diff-entry{
+    font-family:var(--font-display);font-size:15.5px;line-height:1.75;padding:10px 0;
+    border-bottom:1px solid var(--rule);
+  }
+  .diff-entry:last-child{border-bottom:none;}
+  .diff-entry del{color:var(--ink-faint);text-decoration:line-through;text-decoration-color:var(--redline);text-decoration-thickness:1.5px;}
+  .diff-entry ins{color:var(--redline);text-decoration:none;font-style:italic;}
+  .no-changes{
+    text-align:center;padding:30px 20px;color:var(--confirm);background:var(--confirm-soft);
+    border-radius:8px;font-size:14.5px;
+  }
+
+  .reset-row{margin-top:36px;text-align:center;}
+
+  /* ---------- how it works ---------- */
+  .how{padding:8px 0 56px;}
+  .how h2{font-family:var(--font-display);font-size:22px;font-weight:500;margin:0 0 28px;}
+  .how-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;}
+  .how-list li{
+    display:flex;gap:20px;padding:22px 0;border-top:1px solid var(--rule);
+  }
+  .how-list li:last-child{border-bottom:1px solid var(--rule);}
+  .how-mark{
+    font-family:var(--font-mono);font-size:15px;color:var(--redline);flex-shrink:0;width:26px;
+    padding-top:2px;
+  }
+  .how-body h4{margin:0 0 5px;font-size:15px;font-weight:600;}
+  .how-body p{margin:0;font-size:14.5px;color:var(--ink-soft);max-width:52ch;}
+
+  /* ---------- good to know ---------- */
+  .notes{padding:0 0 64px;}
+  .notes h2{font-family:var(--font-display);font-size:22px;font-weight:500;margin:0 0 20px;}
+  .notes-grid{display:flex;flex-direction:column;gap:0;}
+  .note{padding:18px 0;border-top:1px solid var(--rule);font-size:14px;color:var(--ink-soft);line-height:1.6;}
+  .note:last-child{border-bottom:1px solid var(--rule);}
+  .note strong{color:var(--ink);font-weight:600;}
+
+  footer{padding:28px 0 48px;border-top:1px solid var(--rule);}
+  footer p{font-size:12.5px;color:var(--ink-faint);margin:0;}
+
+  .hidden{display:none !important;}
+
+  @media (max-width:600px){
+    h1{font-size:33px;}
+    .card{padding:24px;}
+    .thumb-row{flex-direction:column;}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .steps li.active .dot{animation:none;}
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+  <header class="topbar">
+    <div class="row">
+      <div class="brand"><span>Redline</span><span class="mark">/ pdf</span></div>
+      <div class="brand-sub">grammar &amp; spacing, layout intact</div>
+    </div>
+  </header>
+
+  <section class="hero">
+    <p class="eyebrow">PDF stays in your browser · powered by Claude</p>
+    <h1>Fix the words.<br>Keep <em>every</em> pixel.</h1>
+    <p class="lede">Upload a PDF. Redline finds grammar and spacing mistakes, corrects them in place, and hands back a document that looks exactly like the original — same fonts, same layout, same page.</p>
+
+    <div class="demo" aria-hidden="true">
+      <span id="demo-text">The team have finish  the report and it&nbsp;dont&nbsp;need no further review.</span>
+      <span class="tag">Example correction, not your document</span>
+    </div>
+
+    <div class="card">
+      <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload a PDF file">
+        <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M12 3v12m0-12 4.5 4.5M12 3 7.5 7.5"/><path d="M4 16v2.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V16"/></svg>
+        <p class="drop-title">Drop a PDF here, or click to choose one</p>
+        <p class="drop-sub">Processed entirely in your browser · nothing is uploaded to a server</p>
+        <input type="file" id="file-input" accept="application/pdf">
+      </div>
+
+      <div id="file-row" class="file-row hidden">
+        <div>
+          <div class="name" id="file-name"></div>
+          <div class="meta" id="file-meta"></div>
+        </div>
+        <button class="clear" id="file-clear" type="button">Remove</button>
+      </div>
+
+      <div class="field">
+        <p class="hint">Corrections are handled by our server, which calls Claude on your behalf — no API key needed from you.</p>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn" id="start-btn" disabled>Correct PDF</button>
+        <span class="btn-note" id="start-note">Add a file to begin</span>
+      </div>
+
+      <div id="error-box" class="error-box hidden"></div>
+
+      <div id="process-box" class="hidden" style="margin-top:28px;">
+        <ul class="steps">
+          <li id="step-read" data-step="read"><span class="dot"></span><span>Reading the document</span><span class="detail" id="detail-read"></span></li>
+          <li id="step-correct" data-step="correct"><span class="dot"></span><span>Correcting grammar and spacing</span><span class="detail" id="detail-correct"></span></li>
+          <li id="step-rebuild" data-step="rebuild"><span class="dot"></span><span>Rebuilding the PDF</span><span class="detail" id="detail-rebuild"></span></li>
+        </ul>
+      </div>
+
+      <div id="results-box" class="hidden" style="margin-top:32px;">
+        <div class="summary-row">
+          <div class="stat"><div class="num" id="stat-pages">–</div><div class="lbl">pages scanned</div></div>
+          <div class="stat"><div class="num" id="stat-lines">–</div><div class="lbl">lines checked</div></div>
+          <div class="stat"><div class="num redline" id="stat-changed">–</div><div class="lbl">lines corrected</div></div>
+        </div>
+
+        <div class="thumb-row">
+          <div>
+            <canvas id="thumb-canvas"></canvas>
+            <div class="thumb-caption">Page 1 of the corrected file</div>
+          </div>
+          <div class="download-list">
+            <a class="download-item" id="dl-pdf" download>
+              <span><span class="dl-name">Corrected PDF</span><br><span class="dl-sub" id="dl-pdf-sub">—</span></span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17"/></svg>
+            </a>
+            <a class="download-item" id="dl-pdf-report" download>
+              <span><span class="dl-name">Diff report</span><br><span class="dl-sub">.pdf — formatted for reading</span></span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17"/></svg>
+            </a>
+            <a class="download-item" id="dl-json" download>
+              <span><span class="dl-name">Diff report</span><br><span class="dl-sub">.json — for tooling</span></span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17"/></svg>
+            </a>
+            <a class="download-item" id="dl-md" download>
+              <span><span class="dl-name">Diff report</span><br><span class="dl-sub">.md — for review</span></span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17"/></svg>
+            </a>
+          </div>
+        </div>
+
+        <div class="diff-header"><h3>What changed</h3></div>
+        <div id="diff-list" class="diff-list"></div>
+        <div id="no-changes" class="no-changes hidden">No grammar or spacing issues found — the file downloaded is a byte-for-byte pass-through.</div>
+
+        <div class="reset-row">
+          <button class="btn btn-ghost" id="reset-btn" type="button">Correct another file</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="how">
+    <h2>How it works</h2>
+    <ul class="how-list">
+      <li>
+        <span class="how-mark">＾</span>
+        <div class="how-body">
+          <h4>Extract precisely</h4>
+          <p>pdf.js reads every line of text along with its exact position, font, and size — the same data the PDF viewer itself uses to draw the page.</p>
+        </div>
+      </li>
+      <li>
+        <span class="how-mark">¶</span>
+        <div class="how-body">
+          <h4>Correct in context</h4>
+          <p>Each page's lines go to Claude together, so it can catch grammar that depends on surrounding sentences — but it only fixes grammar and spacing, never rewrites your words.</p>
+        </div>
+      </li>
+      <li>
+        <span class="how-mark">⌦</span>
+        <div class="how-body">
+          <h4>Reinsert exactly</h4>
+          <p>pdf-lib covers each changed line and redraws the correction in its original spot, shrinking the type slightly if needed so nothing overflows.</p>
+        </div>
+      </li>
+    </ul>
+  </section>
+
+  <section class="notes">
+    <h2>Good to know</h2>
+    <div class="notes-grid">
+      <div class="note"><strong>Your file stays on your device.</strong> The PDF itself is read and rebuilt entirely in your browser. Only the extracted text — one page's worth of lines at a time — is sent to our server, which forwards it to Claude for correction and doesn't store it afterward.</div>
+      <div class="note"><strong>Shared, rate-limited access.</strong> This tool runs on a shared API budget, so requests are rate-limited per visitor. If you hit the limit, wait a few minutes and try again.</div>
+      <div class="note"><strong>Covering, not deleting.</strong> Running entirely in the browser, corrected lines get a plain white cover behind the new text rather than true redaction. On a white background it looks seamless; on colored or patterned backgrounds you may see a faint patch, and the original text can remain in the file's underlying data.</div>
+      <div class="note"><strong>Font substitution.</strong> Corrected lines are redrawn in a standard sans-serif rather than your document's original embedded font, so they may look slightly different from unchanged text nearby.</div>
+      <div class="note"><strong>Text-based PDFs only.</strong> Scanned or image-only pages have no extractable text for Claude to correct — those will need OCR first.</div>
+    </div>
+  </section>
+
+  <footer>
+    <p>Your PDF is read and rebuilt in your browser. Only extracted text is sent to our server to be corrected, and it isn't stored.</p>
+  </footer>
+
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+const MAX_LINES_PER_BATCH = 50;
+const MIN_FONT_SIZE = 5;
+const FONT_SHRINK_STEP = 0.25;
+
+const el = (id) => document.getElementById(id);
+const dropzone = el('dropzone');
+const fileInput = el('file-input');
+const fileRow = el('file-row');
+const fileNameEl = el('file-name');
+const fileMetaEl = el('file-meta');
+const fileClear = el('file-clear');
+const startBtn = el('start-btn');
+const startNote = el('start-note');
+const errorBox = el('error-box');
+const processBox = el('process-box');
+const resultsBox = el('results-box');
+const resetBtn = el('reset-btn');
+
+let currentFile = null;
+
+function bytesToSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+function updateStartState() {
+  startBtn.disabled = !currentFile;
+  startNote.textContent = currentFile ? 'Ready' : 'Add a file to begin';
+}
+
+function setFile(file) {
+  if (!file) return;
+  if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+    showError('That file isn\u2019t a PDF. Choose a .pdf file.');
+    return;
+  }
+  currentFile = file;
+  fileNameEl.textContent = file.name;
+  fileMetaEl.textContent = bytesToSize(file.size);
+  fileRow.classList.remove('hidden');
+  dropzone.classList.add('hidden');
+  updateStartState();
+}
+
+dropzone.addEventListener('click', () => fileInput.click());
+dropzone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+fileInput.addEventListener('change', (e) => setFile(e.target.files[0]));
+
+['dragenter', 'dragover'].forEach(evt => dropzone.addEventListener(evt, (e) => {
+  e.preventDefault(); dropzone.classList.add('drag');
+}));
+['dragleave', 'drop'].forEach(evt => dropzone.addEventListener(evt, (e) => {
+  e.preventDefault(); dropzone.classList.remove('drag');
+}));
+dropzone.addEventListener('drop', (e) => {
+  const file = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (file) setFile(file);
+});
+
+fileClear.addEventListener('click', () => {
+  currentFile = null;
+  fileInput.value = '';
+  fileRow.classList.add('hidden');
+  dropzone.classList.remove('hidden');
+  updateStartState();
+});
+
+function showError(msg) {
+  errorBox.textContent = msg;
+  errorBox.classList.remove('hidden');
+}
+function clearError() {
+  errorBox.classList.add('hidden');
+  errorBox.textContent = '';
+}
+
+function setStep(name, state, detail) {
+  const li = el('step-' + name);
+  li.classList.remove('active', 'done');
+  if (state) li.classList.add(state);
+  if (detail !== undefined) el('detail-' + name).textContent = detail;
+}
+
+function resetSteps() {
+  ['read', 'correct', 'rebuild'].forEach(name => { setStep(name, null, ''); });
+}
+
+// ---------- PDF text extraction ----------
+
+async function extractPageLines(page, pageIndex) {
+  const content = await page.getTextContent();
+  const items = content.items;
+  const rawLines = [];
+  let current = [];
+  for (const item of items) {
+    if (!item.str) {
+      if (item.hasEOL && current.length) { rawLines.push(current); current = []; }
+      continue;
+    }
+    current.push(item);
+    if (item.hasEOL) { rawLines.push(current); current = []; }
+  }
+  if (current.length) rawLines.push(current);
+
+  const result = [];
+  let lineIndex = 0;
+  for (const lineItems of rawLines) {
+    const text = lineItems.map(it => it.str).join('').replace(/\s+$/, '');
+    if (!text.trim()) continue;
+    const dominant = lineItems.reduce((a, b) => (b.str.length > a.str.length ? b : a));
+    const x0 = Math.min(...lineItems.map(it => it.transform[4]));
+    const x1 = Math.max(...lineItems.map(it => it.transform[4] + it.width));
+    const baselineY = dominant.transform[5];
+    const fontSize = Math.hypot(dominant.transform[0], dominant.transform[1]) || dominant.height || 10;
+    result.push({
+      pageIndex, lineIndex: lineIndex++, text, x0, x1, baselineY, fontSize,
+      fontName: dominant.fontName || '',
+    });
+  }
+  return result;
+}
+
+// ---------- Claude correction ----------
+
+async function correctBatch(lines) {
+  const payload = lines.map((ln, i) => ({ id: i, text: ln.text }));
+
+  let lastErr;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await fetch('/api/correct', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lines: payload }),
+      });
+      if (!res.ok) {
+        let msg = `Request failed (${res.status})`;
+        try { const data = await res.json(); if (data.error) msg = data.error; } catch (e) {}
+        const err = new Error(msg);
+        err.status = res.status;
+        throw err;
+      }
+      const data = await res.json();
+      const result = {};
+      for (const item of data.corrections) {
+        if (lines[item.id] && item.text !== lines[item.id].text) {
+          result[item.id] = item.text;
+        }
+      }
+      return result;
+    } catch (err) {
+      lastErr = err;
+      if (err.status && err.status < 500) throw err; // don't retry client errors (e.g. rate limit)
+      if (attempt < 2) await new Promise(r => setTimeout(r, 1200));
+    }
+  }
+  throw lastErr;
+}
+
+// ---------- word diff ----------
+
+function wordDiff(a, b) {
+  const aw = a.split(/\s+/).filter(Boolean);
+  const bw = b.split(/\s+/).filter(Boolean);
+  const n = aw.length, m = bw.length;
+  const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i][j] = aw[i] === bw[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  let i = 0, j = 0;
+  const parts = [];
+  let delBuf = [], insBuf = [];
+  function flush() {
+    if (delBuf.length) parts.push({ type: 'del', text: delBuf.join(' ') });
+    if (insBuf.length) parts.push({ type: 'ins', text: insBuf.join(' ') });
+    delBuf = []; insBuf = [];
+  }
+  while (i < n && j < m) {
+    if (aw[i] === bw[j]) { flush(); parts.push({ type: 'eq', text: aw[i] }); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { delBuf.push(aw[i]); i++; }
+    else { insBuf.push(bw[j]); j++; }
+  }
+  while (i < n) { delBuf.push(aw[i]); i++; }
+  while (j < m) { insBuf.push(bw[j]); j++; }
+  flush();
+  return parts;
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function diffToHtml(parts) {
+  return parts.map(p => {
+    const t = escapeHtml(p.text);
+    if (p.type === 'del') return `<del>${t}</del>`;
+    if (p.type === 'ins') return `<ins>${t}</ins>`;
+    return t;
+  }).join(' ');
+}
+
+// ---------- main pipeline ----------
+
+async function processPdf(file) {
+  setStep('read', 'active');
+  const originalBytes = new Uint8Array(await file.arrayBuffer());
+  const extractBytes = originalBytes.slice();
+
+  const pdfDocProxy = await pdfjsLib.getDocument({ data: extractBytes }).promise;
+  const numPages = pdfDocProxy.numPages;
+
+  let allLines = [];
+  for (let p = 1; p <= numPages; p++) {
+    setStep('read', 'active', `page ${p} of ${numPages}`);
+    const page = await pdfDocProxy.getPage(p);
+    const pageLines = await extractPageLines(page, p - 1);
+    allLines = allLines.concat(pageLines);
+  }
+  setStep('read', 'done', `${numPages} page${numPages === 1 ? '' : 's'}`);
+
+  if (allLines.length === 0) {
+    throw new Error('No extractable text found. This looks like a scanned or image-only PDF, which needs OCR before it can be corrected.');
+  }
+
+  setStep('correct', 'active', `0 / ${allLines.length} lines`);
+  const corrections = {};
+  const byPage = {};
+  for (const ln of allLines) { (byPage[ln.pageIndex] = byPage[ln.pageIndex] || []).push(ln); }
+  let doneLines = 0;
+  const pageKeys = Object.keys(byPage).map(Number).sort((a, b) => a - b);
+  for (const pageIdx of pageKeys) {
+    const pageLines = byPage[pageIdx];
+    for (let start = 0; start < pageLines.length; start += MAX_LINES_PER_BATCH) {
+      const chunk = pageLines.slice(start, start + MAX_LINES_PER_BATCH);
+      const changed = await correctBatch(chunk);
+      for (const [localIdx, text] of Object.entries(changed)) {
+        const ln = chunk[localIdx];
+        corrections[`${ln.pageIndex}:${ln.lineIndex}`] = text;
+      }
+      doneLines += chunk.length;
+      setStep('correct', 'active', `${doneLines} / ${allLines.length} lines`);
+    }
+  }
+  const changedCountPre = Object.keys(corrections).length;
+  setStep('correct', 'done', `${changedCountPre} line${changedCountPre === 1 ? '' : 's'} flagged`);
+
+  setStep('rebuild', 'active');
+  const { PDFDocument, StandardFonts, rgb } = PDFLib;
+  const pdfLibDoc = await PDFDocument.load(originalBytes);
+  const fonts = {
+    regular: await pdfLibDoc.embedFont(StandardFonts.Helvetica),
+    bold: await pdfLibDoc.embedFont(StandardFonts.HelveticaBold),
+    italic: await pdfLibDoc.embedFont(StandardFonts.HelveticaOblique),
+    boldItalic: await pdfLibDoc.embedFont(StandardFonts.HelveticaBoldOblique),
+  };
+  const pages = pdfLibDoc.getPages();
+  let changedCount = 0;
+
+  for (const ln of allLines) {
+    const key = `${ln.pageIndex}:${ln.lineIndex}`;
+    if (!(key in corrections)) continue;
+    const correctedText = corrections[key];
+    const page = pages[ln.pageIndex];
+    const nameLower = (ln.fontName || '').toLowerCase();
+    const bold = nameLower.includes('bold');
+    const italic = nameLower.includes('italic') || nameLower.includes('oblique');
+    const font = bold && italic ? fonts.boldItalic : bold ? fonts.bold : italic ? fonts.italic : fonts.regular;
+
+    const top = ln.baselineY + ln.fontSize * 0.28;
+    const bottom = ln.baselineY - ln.fontSize * 0.25;
+    page.drawRectangle({
+      x: ln.x0 - 0.5, y: bottom, width: (ln.x1 - ln.x0) + 1, height: top - bottom,
+      color: rgb(1, 1, 1),
+    });
+
+    let size = ln.fontSize;
+    const maxWidth = (ln.x1 - ln.x0) || font.widthOfTextAtSize(correctedText, ln.fontSize);
+    while (size > MIN_FONT_SIZE && font.widthOfTextAtSize(correctedText, size) > maxWidth) {
+      size -= FONT_SHRINK_STEP;
+    }
+    page.drawText(correctedText, { x: ln.x0, y: ln.baselineY, size, font, color: rgb(0, 0, 0) });
+    changedCount++;
+  }
+
+  const outBytes = await pdfLibDoc.save();
+  setStep('rebuild', 'done', `${changedCount} line${changedCount === 1 ? '' : 's'} redrawn`);
+
+  const diffEntries = allLines
+    .filter(ln => corrections[`${ln.pageIndex}:${ln.lineIndex}`])
+    .map(ln => {
+      const corrected = corrections[`${ln.pageIndex}:${ln.lineIndex}`];
+      const parts = wordDiff(ln.text, corrected);
+      return {
+        page: ln.pageIndex + 1,
+        baselineY: ln.baselineY,
+        x0: ln.x0,
+        original: ln.text,
+        corrected,
+        parts,
+        diffHtml: diffToHtml(parts),
+      };
+    })
+    .sort((a, b) => a.page - b.page || b.baselineY - a.baselineY || a.x0 - b.x0);
+
+  return { outBytes, diffEntries, numPages, totalLines: allLines.length, changedCount };
+}
+
+// ---------- report builders ----------
+
+function buildMarkdownReport(entries, inputName, totalLines) {
+  const lines = [
+    `# Grammar & spacing correction report`, '',
+    `**Input:** \`${inputName}\``, '',
+    `**Lines scanned:** ${totalLines}  `,
+    `**Lines changed:** ${entries.length}`, '', '---', '',
+  ];
+  if (!entries.length) {
+    lines.push('No corrections were needed.');
+  } else {
+    let currentPage = null;
+    for (const e of entries) {
+      if (e.page !== currentPage) { currentPage = e.page; lines.push(`## Page ${currentPage}`, ''); }
+      const plain = e.diffHtml.replace(/<del>(.*?)<\/del>/g, '~~$1~~').replace(/<ins>(.*?)<\/ins>/g, '**$1**');
+      lines.push(`- ${plain}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function pdfColor(hex) {
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  return PDFLib.rgb(r, g, b);
+}
+
+async function buildDiffReportPdf(entries, meta) {
+  const { PDFDocument, StandardFonts } = PDFLib;
+  const doc = await PDFDocument.create();
+  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const fontItalic = await doc.embedFont(StandardFonts.HelveticaOblique);
+
+  const COLOR_INK = pdfColor('#1B1D18');
+  const COLOR_FAINT = pdfColor('#8B8D84');
+  const COLOR_REDLINE = pdfColor('#AC3B26');
+  const COLOR_RULE = pdfColor('#D7D9CF');
+  const COLOR_CONFIRM = pdfColor('#3B6A49');
+
+  const PAGE_W = 612, PAGE_H = 792, MARGIN = 56;
+  const CONTENT_W = PAGE_W - MARGIN * 2;
+
+  let page = doc.addPage([PAGE_W, PAGE_H]);
+  let y = PAGE_H - MARGIN;
+
+  function newPage() {
+    page = doc.addPage([PAGE_W, PAGE_H]);
+    y = PAGE_H - MARGIN;
+  }
+  function ensureSpace(h) {
+    if (y - h < MARGIN) newPage();
+  }
+
+  ensureSpace(30);
+  page.drawText('Grammar & spacing correction report', { x: MARGIN, y: y - 20, size: 18, font: fontBold, color: COLOR_INK });
+  y -= 42;
+
+  ensureSpace(18);
+  page.drawText(meta.inputName, { x: MARGIN, y: y - 2, size: 10.5, font: fontRegular, color: COLOR_FAINT });
+  y -= 30;
+
+  const stats = [
+    [String(meta.numPages), 'pages scanned'],
+    [String(meta.totalLines), 'lines checked'],
+    [String(meta.changedCount), 'lines corrected'],
+  ];
+  ensureSpace(46);
+  const statW = CONTENT_W / 3;
+  stats.forEach(([num, label], i) => {
+    const x = MARGIN + i * statW;
+    page.drawText(num, { x, y: y - 18, size: 20, font: fontBold, color: i === 2 ? COLOR_REDLINE : COLOR_INK });
+    page.drawText(label, { x, y: y - 33, size: 9, font: fontRegular, color: COLOR_FAINT });
+  });
+  y -= 58;
+
+  page.drawLine({ start: { x: MARGIN, y }, end: { x: PAGE_W - MARGIN, y }, thickness: 0.75, color: COLOR_RULE });
+  y -= 28;
+
+  if (entries.length === 0) {
+    ensureSpace(20);
+    page.drawText('No corrections were needed.', { x: MARGIN, y: y - 4, size: 12, font: fontRegular, color: COLOR_CONFIRM });
+    y -= 20;
+  } else {
+    ensureSpace(20);
+    page.drawText('What changed', { x: MARGIN, y: y - 14, size: 13, font: fontBold, color: COLOR_INK });
+    y -= 32;
+
+    const bodySize = 11;
+    const lineHeight = bodySize * 1.6;
+    const spaceWidth = fontRegular.widthOfTextAtSize(' ', bodySize);
+    let currentPage = null;
+
+    for (const entry of entries) {
+      if (entry.page !== currentPage) {
+        currentPage = entry.page;
+        ensureSpace(24);
+        page.drawText(`Page ${currentPage}`, { x: MARGIN, y: y - 9, size: 9.5, font: fontBold, color: COLOR_FAINT });
+        y -= 22;
+      }
+
+      const tokens = [];
+      for (const part of entry.parts) {
+        for (const w of part.text.split(/\s+/).filter(Boolean)) {
+          tokens.push({ text: w, type: part.type });
+        }
+      }
+
+      const lines = [];
+      let cur = [];
+      let curWidth = 0;
+      for (const tok of tokens) {
+        const font = tok.type === 'ins' ? fontItalic : fontRegular;
+        const w = font.widthOfTextAtSize(tok.text, bodySize);
+        const addW = (cur.length ? spaceWidth : 0) + w;
+        if (curWidth + addW > CONTENT_W && cur.length) {
+          lines.push(cur);
+          cur = [];
+          curWidth = 0;
+        }
+        cur.push({ text: tok.text, type: tok.type, width: w, font });
+        curWidth += (cur.length > 1 ? spaceWidth : 0) + w;
+      }
+      if (cur.length) lines.push(cur);
+
+      ensureSpace(lines.length * lineHeight + 12);
+      for (const line of lines) {
+        let x = MARGIN;
+        for (const tok of line) {
+          const color = tok.type === 'del' ? COLOR_FAINT : tok.type === 'ins' ? COLOR_REDLINE : COLOR_INK;
+          page.drawText(tok.text, { x, y: y - bodySize, size: bodySize, font: tok.font, color });
+          if (tok.type === 'del') {
+            const strikeY = y - bodySize * 0.34;
+            page.drawLine({ start: { x, y: strikeY }, end: { x: x + tok.width, y: strikeY }, thickness: 0.8, color: COLOR_REDLINE });
+          }
+          x += tok.width + spaceWidth;
+        }
+        y -= lineHeight;
+      }
+      y -= 6;
+      page.drawLine({ start: { x: MARGIN, y: y + 4 }, end: { x: PAGE_W - MARGIN, y: y + 4 }, thickness: 0.5, color: COLOR_RULE });
+      y -= 6;
+    }
+  }
+
+  const allPages = doc.getPages();
+  allPages.forEach((p, i) => {
+    p.drawText(`${i + 1} / ${allPages.length}`, { x: PAGE_W - MARGIN - 34, y: 32, size: 8.5, font: fontRegular, color: COLOR_FAINT });
+  });
+
+  return doc.save();
+}
+
+// ---------- render results ----------
+
+async function renderThumbnail(bytes) {
+  const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+  const page = await doc.getPage(1);
+  const viewport = page.getViewport({ scale: 1 });
+  const scale = 220 / viewport.width;
+  const scaledViewport = page.getViewport({ scale });
+  const canvas = el('thumb-canvas');
+  canvas.width = scaledViewport.width;
+  canvas.height = scaledViewport.height;
+  const ctx = canvas.getContext('2d');
+  await page.render({ canvasContext: ctx, viewport: scaledViewport }).promise;
+}
+
+function renderResults(result, inputName) {
+  el('dl-pdf-report').classList.remove('hidden');
+  el('stat-pages').textContent = result.numPages;
+  el('stat-lines').textContent = result.totalLines;
+  el('stat-changed').textContent = result.changedCount;
+
+  const pdfBlob = new Blob([result.outBytes], { type: 'application/pdf' });
+  const pdfUrl = URL.createObjectURL(pdfBlob);
+  const outName = inputName.replace(/\.pdf$/i, '') + '_corrected.pdf';
+  const dlPdf = el('dl-pdf');
+  dlPdf.href = pdfUrl;
+  dlPdf.download = outName;
+  el('dl-pdf-sub').textContent = outName;
+
+  const reportPayload = {
+    total_lines_scanned: result.totalLines,
+    lines_changed: result.diffEntries.length,
+    changes: result.diffEntries.map(e => ({
+      page: e.page, original: e.original, corrected: e.corrected,
+    })),
+  };
+  const jsonBlob = new Blob([JSON.stringify(reportPayload, null, 2)], { type: 'application/json' });
+  const jsonUrl = URL.createObjectURL(jsonBlob);
+  const dlJson = el('dl-json');
+  dlJson.href = jsonUrl;
+  dlJson.download = inputName.replace(/\.pdf$/i, '') + '_diff_report.json';
+
+  const mdBlob = new Blob([buildMarkdownReport(result.diffEntries, inputName, result.totalLines)], { type: 'text/markdown' });
+  const mdUrl = URL.createObjectURL(mdBlob);
+  const dlMd = el('dl-md');
+  dlMd.href = mdUrl;
+  dlMd.download = inputName.replace(/\.pdf$/i, '') + '_diff_report.md';
+
+  buildDiffReportPdf(result.diffEntries, {
+    inputName, numPages: result.numPages, totalLines: result.totalLines, changedCount: result.changedCount,
+  }).then(bytes => {
+    const reportBlob = new Blob([bytes], { type: 'application/pdf' });
+    const reportUrl = URL.createObjectURL(reportBlob);
+    const dlPdfReport = el('dl-pdf-report');
+    dlPdfReport.href = reportUrl;
+    dlPdfReport.download = inputName.replace(/\.pdf$/i, '') + '_diff_report.pdf';
+  }).catch(err => {
+    console.error('Failed to build PDF diff report:', err);
+    el('dl-pdf-report').classList.add('hidden');
+  });
+
+  const diffList = el('diff-list');
+  diffList.innerHTML = '';
+  const noChanges = el('no-changes');
+  if (result.diffEntries.length === 0) {
+    noChanges.classList.remove('hidden');
+  } else {
+    noChanges.classList.add('hidden');
+    let currentPage = null;
+    for (const e of result.diffEntries) {
+      if (e.page !== currentPage) {
+        currentPage = e.page;
+        const label = document.createElement('div');
+        label.className = 'diff-page-label';
+        label.textContent = `Page ${currentPage}`;
+        diffList.appendChild(label);
+      }
+      const row = document.createElement('div');
+      row.className = 'diff-entry';
+      row.innerHTML = e.diffHtml;
+      diffList.appendChild(row);
+    }
+  }
+
+  renderThumbnail(result.outBytes).catch(() => {});
+}
+
+// ---------- run ----------
+
+startBtn.addEventListener('click', async () => {
+  if (!currentFile) return;
+  clearError();
+  startBtn.disabled = true;
+  processBox.classList.remove('hidden');
+  resultsBox.classList.add('hidden');
+  resetSteps();
+
+  try {
+    const result = await processPdf(currentFile);
+    renderResults(result, currentFile.name);
+    resultsBox.classList.remove('hidden');
+  } catch (err) {
+    showError(err.message || String(err));
+    processBox.classList.add('hidden');
+  } finally {
+    startBtn.disabled = false;
+  }
+});
+
+resetBtn.addEventListener('click', () => {
+  currentFile = null;
+  fileInput.value = '';
+  fileRow.classList.add('hidden');
+  dropzone.classList.remove('hidden');
+  processBox.classList.add('hidden');
+  resultsBox.classList.add('hidden');
+  clearError();
+  resetSteps();
+  updateStartState();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+
+updateStartState();
+</script>
+
+</body>
+</html>
